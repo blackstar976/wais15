@@ -1,0 +1,205 @@
+{% extends 'base.html' %}
+
+{% block title %}Личный кабинет — AliceInChains Shop{% endblock %}
+
+{% block content %}
+
+{% if user.is_authenticated %}
+
+<div class="d-flex align-items-center justify-content-between mb-4">
+  <h1 class="mb-0"><i class="bi bi-person-circle me-2"></i>Личный кабинет</h1>
+  <a href="{% url 'settings_view' %}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-gear me-1"></i>Настройки
+  </a>
+</div>
+
+<div class="row g-4">
+
+  <!-- Профиль -->
+  <div class="col-md-5">
+    <div class="card h-100" style="border-color: var(--color-border)">
+      <div class="card-body">
+        <h5 class="card-title mb-3">Мои данные</h5>
+
+        <div id="profileLoading" class="text-center py-3">
+          <div class="spinner-border spinner-border-sm" role="status"></div>
+          <p class="mt-1 small text-muted">Загрузка профиля…</p>
+        </div>
+
+        <div id="profileData" class="d-none">
+
+          <!-- Бейдж роли -->
+          <div class="mb-3" id="roleBadge"></div>
+
+          <ul class="list-group list-group-flush mb-3" id="profileList"></ul>
+
+          <a href="{% url 'settings_view' %}" class="btn btn-primary btn-sm">
+            <i class="bi bi-pencil me-1"></i>Редактировать профиль
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Заказы -->
+  <div class="col-md-7">
+    <div class="card h-100" style="border-color: var(--color-border)">
+      <div class="card-body">
+        <h5 class="card-title mb-3">Мои заказы</h5>
+
+        <div id="ordersLoading" class="text-center py-3">
+          <div class="spinner-border spinner-border-sm" role="status"></div>
+          <p class="mt-1 small text-muted">Загрузка заказов…</p>
+        </div>
+
+        <div id="ordersData" class="d-none">
+          <div id="ordersEmpty" class="text-center text-muted py-3 d-none">
+            <i class="bi bi-bag-x fs-2 d-block mb-2"></i>
+            У вас ещё нет заказов.
+            <a href="{% url 'product_list' %}" class="d-block mt-2">Перейти в каталог</a>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-sm table-hover d-none" id="ordersTable">
+              <thead>
+                <tr>
+                  <th>№</th><th>Дата</th><th>Адрес</th>
+                  <th class="text-end">Сумма</th>
+                </tr>
+              </thead>
+              <tbody id="ordersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /row -->
+
+{% else %}
+
+<div class="text-center py-5">
+  <i class="bi bi-person-lock fs-1 text-muted d-block mb-3"></i>
+  <h2>Личный кабинет</h2>
+  <p class="text-muted">Для доступа к личному кабинету необходимо войти в систему.</p>
+  <a href="{% url 'login' %}?next={{ request.path }}" class="btn btn-primary me-2">Войти</a>
+  <a href="{% url 'register' %}" class="btn btn-outline-secondary">Зарегистрироваться</a>
+</div>
+
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if user.is_authenticated %}
+<script>
+/* ---- Единый обработчик ошибок 401/403 ---- */
+function handleAuthError(status, container) {
+  if (status === 401 || status === 403) {
+    container.innerHTML =
+      `<div class="alert alert-warning">
+         <i class="bi bi-lock me-1"></i>
+         Ошибка ${status}: нет доступа.
+         <a href="/accounts/login/">Войти снова</a>
+       </div>`;
+  }
+}
+
+/* ---- Загрузка профиля ---- */
+async function loadProfile() {
+  const loading = document.getElementById('profileLoading');
+  const dataEl  = document.getElementById('profileData');
+
+  try {
+    const resp = await fetch('/api/me/', {
+      headers: { 'X-CSRFToken': window.CSRF_TOKEN }
+    });
+
+    if (!resp.ok) { handleAuthError(resp.status, loading); return; }
+
+    const d = await resp.json();
+
+    /* Бейдж роли */
+    const roleBadge = document.getElementById('roleBadge');
+    if (d.is_staff) {
+      roleBadge.innerHTML =
+        '<span class="badge fs-6 px-3 py-2" style="background:var(--color-accent)">' +
+        '<i class="bi bi-shield-check me-1"></i>Администратор</span>';
+    } else {
+      roleBadge.innerHTML =
+        '<span class="badge bg-secondary fs-6 px-3 py-2">' +
+        '<i class="bi bi-person me-1"></i>Покупатель</span>';
+    }
+
+    /* Список полей */
+    const rows = [
+      ['Логин',             d.username             || '—'],
+      ['Email',             d.email                || '—'],
+      ['ФИО',               d.full_name            || '—'],
+      ['Телефон',           d.phone                || '—'],
+      ['Адрес доставки',    d.address              || '—'],
+      ['Город доставки',    d.city                 || '—'],
+    ];
+
+    document.getElementById('profileList').innerHTML = rows.map(([k, v]) =>
+      `<li class="list-group-item d-flex justify-content-between px-0">
+         <span class="text-muted small">${k}</span>
+         <span class="fw-semibold text-end">${v}</span>
+       </li>`
+    ).join('');
+
+    loading.classList.add('d-none');
+    dataEl.classList.remove('d-none');
+
+  } catch {
+    loading.innerHTML = '<p class="text-danger small">Не удалось загрузить профиль.</p>';
+  }
+}
+
+/* ---- Загрузка заказов ---- */
+async function loadOrders() {
+  const loading = document.getElementById('ordersLoading');
+  const dataEl  = document.getElementById('ordersData');
+
+  try {
+    const resp = await fetch('/api/orders/', {
+      headers: { 'X-CSRFToken': window.CSRF_TOKEN }
+    });
+
+    if (!resp.ok) { handleAuthError(resp.status, loading); return; }
+
+    const data   = await resp.json();
+    const orders = data.results ?? data;
+
+    loading.classList.add('d-none');
+    dataEl.classList.remove('d-none');
+
+    if (!orders.length) {
+      document.getElementById('ordersEmpty').classList.remove('d-none');
+      return;
+    }
+
+    const tbody = document.getElementById('ordersTableBody');
+    orders.forEach(o => {
+      const d = new Date(o.created_at).toLocaleDateString('ru-RU');
+      tbody.insertAdjacentHTML('beforeend', `
+        <tr>
+          <td>${o.id}</td>
+          <td>${d}</td>
+          <td>${o.delivery_address}</td>
+          <td class="text-end">${parseFloat(o.total_price).toFixed(2)} руб.</td>
+        </tr>`);
+    });
+
+    document.getElementById('ordersTable').classList.remove('d-none');
+
+  } catch {
+    loading.innerHTML = '<p class="text-danger small">Не удалось загрузить заказы.</p>';
+  }
+}
+
+loadProfile();
+loadOrders();
+</script>
+{% endif %}
+{% endblock %}
